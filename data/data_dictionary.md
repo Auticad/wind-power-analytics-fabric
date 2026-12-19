@@ -54,9 +54,9 @@ Tabella dei fatti. Granularità: una riga per ogni rilevazione di produzione.
 | `time_id` | STRING | FK → `dim_time.time_id` |
 | `turbine_id` | INT | FK → `dim_turbine.turbine_id` |
 | `status_id` | INT | FK → `dim_operational_status.status_id` |
-| `wind_speed` | FLOAT | Velocità vento in m/s |
+| `wind_speed` | DOUBLE | Velocità vento in m/s |
 | `wind_direction` | STRING | Direzione vento |
-| `energy_produced` | FLOAT | Energia prodotta in kWh |
+| `energy_produced` | DOUBLE | Energia prodotta in kWh |
 
 ### `dim_date`
 
@@ -86,8 +86,8 @@ Tabella dei fatti. Granularità: una riga per ogni rilevazione di produzione.
 | `turbine_name` | STRING | Nome turbina |
 | `capacity` | INT | Capacità nominale in kW |
 | `location_name` | STRING | Nome sito |
-| `latitude` | FLOAT | Latitudine |
-| `longitude` | FLOAT | Longitudine |
+| `latitude` | DOUBLE | Latitudine |
+| `longitude` | DOUBLE | Longitudine |
 | `region` | STRING | Regione geografica |
 
 ### `dim_operational_status`
@@ -95,7 +95,7 @@ Tabella dei fatti. Granularità: una riga per ogni rilevazione di produzione.
 | Colonna | Tipo | Descrizione |
 |---------|------|-------------|
 | `status_id` | INT | PK surrogate (generato da `row_number()`) |
-| `status` | STRING | Stato operativo: Online, Offline, Maintenance |
+| `status` | STRING | Stato operativo: Online, Offline, Fault, Inspection, Preventive Maintenance, Reactive Maintenance |
 | `responsible_department` | STRING | Dipartimento responsabile |
 
 ---
