@@ -4,6 +4,8 @@
 
 Pipeline dati end-to-end su **Microsoft Fabric** per l'analisi della produzione di energia eolica: architettura Medallion (Bronze → Silver → Gold), star schema in formato Delta, orchestrazione giornaliera e report Power BI collegati a un modello semantico.
 
+**Pagina del progetto:** <https://auticad.github.io/wind-power-analytics-fabric/>
+
 ---
 
 ## Indice

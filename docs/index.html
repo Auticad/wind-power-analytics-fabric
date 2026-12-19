@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang='it'>
+<head>
+<meta charset='utf-8'>
+<meta name='viewport' content='width=device-width,initial-scale=1'>
+<meta name='description' content='Pipeline dati end-to-end su Microsoft Fabric: architettura Medallion, star schema Delta, report Power BI.'>
+<title>Wind Power Analytics · Microsoft Fabric</title>
+<link rel='preconnect' href='https://fonts.googleapis.com'>
+<link href='https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&family=IBM+Plex+Mono&display=swap' rel='stylesheet'>
+<style>
+body{background:#fff;color:#222;font-family:'IBM Plex Sans',sans-serif;line-height:1.55;margin:0}
+main{max-width:860px;margin:0 auto;padding:28px 20px 60px}
+h1{font-size:1.8rem;margin:0 0 4px}
+h2{color:#e6a817;font-size:1.25rem;margin:36px 0 8px;border-bottom:2px solid #e6a817;padding-bottom:4px}
+.sotto{color:#666;margin:0 0 18px}
+a{color:#8b4513}
+code{font-family:'IBM Plex Mono',monospace;background:#f0ede8;color:#8b4513;padding:1px 5px;border-radius:3px;font-size:.9em}
+table{border-collapse:collapse;width:100%;margin:10px 0;font-size:.93rem}
+th{background:#e6a817;color:#fff;text-align:left;padding:7px 9px}
+td{border:1px solid #e4dcc4;padding:7px 9px;vertical-align:top}
+.ok{background:#e8f5e9;border-left:3px solid #2e7d32;padding:10px 14px;margin:12px 0}
+.warn{background:#fff8e1;border-left:3px solid #e6a817;padding:10px 14px;margin:12px 0}
+.mermaid{background:#fffdf0;border-left:3px solid #e6a817;padding:12px 14px;margin:12px 0;overflow-x:auto;text-align:center}
+figure{margin:18px 0}
+figure img{max-width:100%;border:1px solid #e4dcc4}
+figcaption{color:#666;font-size:.88rem;margin-top:4px}
+footer{color:#777;font-size:.82rem;margin-top:40px;border-top:1px solid #eee;padding-top:10px}
+@media print{h2,table,.ok,.warn,.mermaid,figure{break-inside:avoid}pre{white-space:pre-wrap}}
+</style>
+</head>
+<body><main>
+<h1>Wind Power Analytics · Microsoft Fabric</h1>
+<p class='sotto'>Pipeline dati end-to-end · architettura Medallion · star schema Delta · Power BI</p>
+
+<div class='ok'><b>In sintesi.</b> Dati di un parco eolico di 3 turbine, con rilevazioni ogni 10 minuti, attraversano tre livelli (Bronze, Silver, Gold) su Microsoft Fabric e arrivano a un modello semantico con 2 report Power BI. L'aggiornamento è giornaliero e orchestrato da una pipeline. <i>English: end-to-end Medallion pipeline on Microsoft Fabric, PySpark/Spark SQL notebooks, Delta star schema, daily orchestration, Power BI reports. Portfolio project on a trial capacity.</i></div>
+
+<p>Codice, notebook, definizioni degli elementi Fabric e documentazione sono nel <a href='https://github.com/Auticad/wind-power-analytics-fabric/'>repository su GitHub</a>.</p>
+
+<h2>1. Architettura</h2>
+<pre class='mermaid'>
+flowchart LR
+    SRC["Fonte dati&lt;br/&gt;CSV giornalieri su GitHub"]
+    subgraph FABRIC["Microsoft Fabric · workspace WindPowerAnalitics"]
+        direction LR
+        NB1["NB_Get_Daily_Data_Python&lt;br/&gt;ingestione incrementale"]
+        BR[("LH_Wind_Power_Bronze&lt;br/&gt;dati grezzi")]
+        NB2["NB_Bronze_To_Silver_&lt;br/&gt;Transformations (Python / SQL)"]
+        SI[("LH_Wind_Power_Silver&lt;br/&gt;dati puliti")]
+        NB3["NB_Silver_To_Gold_&lt;br/&gt;Transformations_Python"]
+        GO[("LH_Wind_Power_Gold&lt;br/&gt;star schema")]
+        SM["SM_Wind_Turbine_Power&lt;br/&gt;modello semantico"]
+        R1["RPT_Wind_Turbine_&lt;br/&gt;Power_Analysis"]
+        R2["RPT_Wind_Turbine_&lt;br/&gt;Direction_Analysis"]
+        NB1 --&gt; BR --&gt; NB2 --&gt; SI --&gt; NB3 --&gt; GO --&gt; SM
+        SM --&gt; R1
+        SM --&gt; R2
+    end
+    SRC --&gt; NB1
+</pre>
+
+<h2>2. Orchestrazione giornaliera</h2>
+<p>La pipeline <code>PL_Orchestration</code> esegue in sequenza i tre notebook e poi aggiorna il modello semantico. Lo screenshot di configurazione mostra una pianificazione giornaliera alle 07:00 (UTC+01:00) dal 30/05/2026.</p>
+<pre class='mermaid'>
+flowchart LR
+    T(["Pianificazione&lt;br/&gt;ogni giorno alle 07:00"]) --&gt; A1["1 · Ingestione giornaliera&lt;br/&gt;(notebook)"]
+    A1 --&gt; A2["2 · Bronze → Silver&lt;br/&gt;(notebook)"]
+    A2 --&gt; A3["3 · Silver → Gold&lt;br/&gt;(notebook)"]
+    A3 --&gt; A4["4 · Aggiornamento&lt;br/&gt;modello semantico"]
+</pre>
+<figure><img src='https://raw.githubusercontent.com/Auticad/wind-power-analytics-fabric/main/screenshots/cheduled_refresh.png' alt='Pianificazione giornaliera della pipeline PL_Orchestration'><figcaption>Pianificazione della pipeline in Fabric.</figcaption></figure>
+
+<h2>3. Ingestione incrementale</h2>
+<p>Il notebook giornaliero legge la data più recente nel Bronze e scarica solo il file del giorno dopo.</p>
+<pre class='mermaid'>
+flowchart TD
+    A["Legge la tabella wind_power&lt;br/&gt;nel Bronze Lakehouse"] --&gt; B["Trova la data più recente"]
+    B --&gt; C["Calcola il giorno successivo"]
+    C --&gt; D["Scarica AAAAMMGG_wind_power_data.csv&lt;br/&gt;dal repository sorgente"]
+    D --&gt; E["Accoda i dati al Bronze&lt;br/&gt;(Delta, mode append)"]
+</pre>
+
+<h2>4. Modello dati Gold</h2>
+<p>Star schema con 1 tabella dei fatti e 4 dimensioni. Nel modello semantico le relazioni vanno dalla dimensione (lato 1) ai fatti (lato molti).</p>
+<pre class='mermaid'>
+erDiagram
+    dim_date ||--o{ fact_wind_power : "date_id"
+    dim_time ||--o{ fact_wind_power : "time_id"
+    dim_turbine ||--o{ fact_wind_power : "turbine_id"
+    dim_operational_status ||--o{ fact_wind_power : "status_id"
+
+    fact_wind_power {
+        int production_id PK
+        datetime date_id FK
+        string time_id FK
+        int turbine_id FK
+        int status_id FK
+        double wind_speed
+        string wind_direction
+        double energy_produced
+    }
+    dim_date {
+        datetime date_id PK
+        int day
+        int month
+        int quarter
+        int year
+    }
+    dim_time {
+        string time_id PK
+        int hour_of_day
+        int minute_of_hour
+        int second_of_minute
+        string time_period
+    }
+    dim_turbine {
+        int turbine_id PK
+        string turbine_name
+        int capacity
+        string location_name
+        double latitude
+        double longitude
+        string region
+    }
+    dim_operational_status {
+        int status_id PK
+        string status
+        string responsible_department
+    }
+</pre>
+<figure><img src='https://raw.githubusercontent.com/Auticad/wind-power-analytics-fabric/main/screenshots/semantic_model_relationships.png' alt='Relazioni del modello semantico SM_Wind_Turbine_Power'><figcaption>Relazioni nel modello semantico.</figcaption></figure>
+
+<h2>5. Report Power BI</h2>
+<table>
+<thead><tr><th>Report</th><th>Che cosa mostra</th><th>Anteprima</th></tr></thead>
+<tbody>
+<tr><td><code>RPT_Wind_Turbine_Power_Analysis</code></td><td>Produzione giornaliera di energia (kWh) per turbina, selettore di periodo (01–16/06/2024), totale per turbina</td><td><a href='https://github.com/Auticad/wind-power-analytics-fabric/blob/main/reports/RPT_Wind_Turbine_Power_Analysis.pdf'>PDF</a></td></tr>
+<tr><td><code>RPT_Wind_Turbine_Direction_Analysis</code></td><td>Riepilogo rapido: velocità del vento ed energia media per direzione e per giorno</td><td><a href='https://github.com/Auticad/wind-power-analytics-fabric/blob/main/reports/RPT_Wind_Turbine_Direction_Analysis.pdf'>PDF</a></td></tr>
+</tbody></table>
+<figure><img src='https://raw.githubusercontent.com/Auticad/wind-power-analytics-fabric/main/screenshots/BRT_Wind_Turbine_Power_Analysis.png' alt='Report Power Analysis: produzione giornaliera per turbina'><figcaption>Produzione giornaliera per turbina.</figcaption></figure>
+<figure><img src='https://raw.githubusercontent.com/Auticad/wind-power-analytics-fabric/main/screenshots/BRT_Wind_Turbine_Direction_Analysis.png' alt='Report Direction Analysis: riepilogo per direzione del vento'><figcaption>Riepilogo per direzione del vento.</figcaption></figure>
+
+<h2>6. Stato e limiti</h2>
+<div class='warn'>
+<ul>
+<li>Progetto eseguito su una capacità Fabric di prova, a fine maggio 2026: i report non sono pubblici e il workspace potrebbe non essere più attivo.</li>
+<li>Dati di formazione di terzi (licenza MIT, Mikail Altundas), 3 turbine, 16 giorni nei report: la stagionalità non è valutabile.</li>
+<li>Il report Direction Analysis è un riepilogo generato automaticamente, da riprogettare. Il modello non contiene ancora misure DAX.</li>
+<li>Sviluppi previsti: misure DAX documentate, due report aggiuntivi (Capacity Factor e Stato operativo).</li>
+</ul>
+</div>
+<p>Come riprodurre il progetto e fonte dei dati: <a href='https://github.com/Auticad/wind-power-analytics-fabric/#come-riprodurlo'>README</a>.</p>
+
+<footer>Pietro Cammise · Wind Power Analytics · Microsoft Fabric · maggio 2026 · <a href='https://github.com/Auticad/wind-power-analytics-fabric/blob/main/LICENSE'>licenza MIT</a></footer>
+</main>
+<script type='module'>
+import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs';
+mermaid.initialize({startOnLoad:true,theme:'base',themeVariables:{primaryColor:'#fff8e1',primaryBorderColor:'#e6a817',primaryTextColor:'#222',lineColor:'#8b4513',fontFamily:'IBM Plex Sans, sans-serif'}});
+</script>
+</body></html>
